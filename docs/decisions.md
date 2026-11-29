@@ -58,114 +58,192 @@ O LLM interpreta o texto e devolve campos fixos e estruturados; o código valida
 determinístico (campos_ausentes).
 
 ## Acesso ao LLM (provedor, modelo, API REST)
-- Provedor: Google AI Studio (Gemini), API REST `generateContent`, plano gratuito.
-- Modelo: gemini-3.1-flash-lite.
-- Escolha temporária: o LLM institucional ainda não estava liberado em 03/11/2026.
-- Chave em variável de ambiente (.env, fora do Git).
+
+O provedor é escolhido pela variável `LLM_PROVEDOR` (padrão: `ollama`). O núcleo da aplicação
+não muda: só o `llm_client.py` conhece o formato de cada API.
+
+- **Gemini** (Google AI Studio, plano gratuito): API REST `generateContent`, modelo
+  `gemini-3.1-flash-lite`. Usado no início do projeto e na demonstração em vídeo, que roda na
+  máquina do estudante. A chave (`LLM_API_KEY`) é obrigatória e vai só no cabeçalho
+  `x-goog-api-key`, nunca na URL.
+- **Ollama** (servidor institucional da plataforma Devel Lab): API de chat `/api/chat`, modelo
+  `qwen3.5:9b-q4_K_M`, com `format: "json"` e `think: false`. Só é acessível de dentro do
+  container da plataforma e não exige credencial.
+
+Por que dois provedores: o Gemini foi escolhido primeiro porque o LLM institucional ainda não
+estava liberado em 03/11/2026. Depois da liberação (migração em 10/11/2026), o Ollama passou a
+ser o padrão. Em 26/11/2026 o Gemini voltou como opção selecionável, porque a demonstração deve
+rodar na máquina do estudante (orientação da mentora) e o servidor institucional não é
+alcançável de fora da plataforma.
+Alternativas descartadas: manter só o Ollama (impediria demonstrar a execução local) ou só o
+Gemini (não aproveitaria a infraestrutura da capacitação).
 
 ## Parâmetros configurados
-- LLM_TEMPERATURE=0: extração precisa de respostas consistentes.
-- LLM_MAX_TOKENS=2048: relatos com mais de uma operação geram JSON longo.
-- LLM_TIMEOUT_SEGUNDOS=30: valor observado nos testes e tendência padrão.
+
+Todos por variável de ambiente, sem alterar o código (tabela completa no README):
+
+- `LLM_TEMPERATURE=0`: extração precisa de respostas consistentes.
+- `LLM_MAX_TOKENS=2048`: relatos com mais de uma operação geram JSON longo.
+- `LLM_TIMEOUT_SEGUNDOS=120`: o modelo de 9B da plataforma é compartilhado e a
+  primeira chamada após a subida pode demorar; com o Gemini a resposta levou cerca de 2 s.
+  (O valor inicial era 30 s.)
+- `LLM_ESPERA_PRONTIDAO_SEGUNDOS=180`: só Ollama; o servidor leva 1 a 2 minutos para
+  responder depois que o container sobe.
+- `LLM_PROVEDOR`, `LLM_VERIFICAR_SSL` e `LLM_CA_BUNDLE`: escolha do provedor e do
+  tratamento do certificado HTTPS.
+- `LOG_ARQUIVO`: grava também em arquivo o registro de execução (opcional).
 
 ## Organização do código
-Um módulo por responsabilidade: cli (entrada/apresentação), config, prompts
-(preparação), llm_client (chamada), parser (resposta), erros (mensagens).
+
+Um módulo por responsabilidade, na ordem do fluxo:
+
+| Responsabilidade | Módulo |
+|---|---|
+| Captura da entrada e apresentação do resultado | `cli.py` |
+| Carregamento da configuração | `config.py` |
+| Preparação da solicitação | `prompts.py` e `montar_requisicao` em `llm_client.py` |
+| Chamada ao modelo | `llm_client.py` |
+| Tratamento da resposta | `parser.py` |
+| Erros com mensagem ao usuário | `erros.py` |
+| Registro de execução, só metadados | `registro.py` |
+
+O `cli.py` só captura a entrada, chama as outras camadas e imprime; não tem lógica de
+configuração, de chamada nem de validação.
 
 ## Tratamento de erros
 
-Toda falha de configuração, rede ou resposta do modelo vira uma exceção própria
+- Toda falha de configuração, rede ou resposta do modelo vira uma exceção própria
 (`erros.py`) com mensagem curta para o usuário. O programa nunca mostra traceback e nunca
 inclui a chave nas mensagens, e encerra com código de saída 1. A tradução de status HTTP
 em exceção fica concentrada no `llm_client`, para a CLI só apresentar a mensagem.
 
-Como o LLM institucional leva 1 a 2 minutos para responder após o container subir, o
+- Como o LLM institucional leva 1 a 2 minutos para responder após o container subir, o
 cliente espera o servidor ficar pronto antes de chamar o modelo, em vez de falhar na
 primeira tentativa. A lista completa de situações e mensagens está no README.
 
+- A chamada ao modelo não é repetida automaticamente. Para evitar
+gastar a cota gratuita. A única repetição
+é a espera de prontidão do servidor Ollama, que consulta o endereço até responder.
+
+- O parser valida a **forma** da resposta (JSON, estrutura, tipos, valores aceitos e formatos de
+data), não o **conteúdo**: ele não sabe se um emissor ou uma taxa foram preenchidos
+corretamente pelo modelo. Essa fronteira está assumida como limitação.
+
+- Credencial: com o Gemini, ausente e inválida são testadas de verdade contra a API. O Ollama
+interno não exige credencial, então nele esses dois casos são cobertos por testes simulados,
+como o enunciado prevê.
+
 ## Casos de teste
 
-- Gabarito: 10 relatos fictícios com resultado esperado.
-- 42 testes simulados (config, cliente HTTP, parser, entrada vazia, CLI).
-- Testes reais: fluxo normal, credencial inválida, credencial ausente
-  (evidências em docs/evidencias.md).
+- Gabarito: 10 relatos fictícios com resultado esperado (estrutura verificada por teste).
+- 70 testes simulados, sem rede (configuração, cliente dos dois provedores, parser, CLI, erro
+  inesperado e registro sem dados sensíveis). [Rode `pytest -q` e confira o número.]
+- Testes reais com o Gemini (26/11/2026): fluxo normal, anotação vazia, credencial inválida,
+  credencial ausente e modelo inexistente.
+- Execução real com o Ollama na plataforma (13/11/2026) e falhas observadas (servidor subindo,
+  certificado autoassinado).
+- Evidências em `docs/evidences.md`.
 
-## Escolhas de escopo (o que decidi não fazer)
-- Não recomenda nem avalia investimentos.
-- Não confere se valores e taxas existiram, nem isenção de imposto ou risco.
-- Sem banco de dados e sem interface web. Só português do Brasil.
+- Não há repetição automática da chamada ao modelo.
+- Não há histórico nem banco de dados: o programa só imprime o JSON.
+- O script que executaria o gabarito completo contra o modelo e compararia os resultados não
+  foi implementado; os 10 casos servem como referência e a estrutura é testada.
+- Não valida o conteúdo extraído, só a forma.
 
 ## Critérios de aceite
-Lista verificável: entrada vazia é rejeitada; cada erro previsto gera mensagem
-sem traceback e sem chave; os testes simulados passam;
+
+- Entrada vazia é rejeitada, sem chamar o modelo.
+- Cada erro previsto gera mensagem compreensível, sem traceback e sem a chave.
+- Os logs e as mensagens não trazem chave, relato do usuário, resposta do modelo nem
+  mensagens de erro de terceiros.
+- Os testes simulados passam sem acesso à rede e cobrem as funcionalidades e os requisitos.
+- A execução real funciona no caso normal e falha de forma controlada nos casos de erro.
+- Outra pessoa consegue instalar, configurar e executar seguindo só o README.
 
 ## Mudanças de ideia durante o projeto
 
 - 02/11/2026
 
-  ```
   Inicialmente o projeto seria voltado para operações de renda variável na Nasdaq, 
   principalmente nos setores de tecnologia e inteligência artificial, porém como é 
   algo não tão comum quanto operações de renda fixa em meu meio, a ideia para um 
   diário de operações de investimentos de renda fixa foi mantida, mas com um segmento 
-  distinto e mais conhecido.
-  ```
-
-  ```
-  No caso 7 do gabarito, havia um trecho entre parênteses ("pós-fixado com spread, 
+  distinto e mais conhecido. No caso 7 do gabarito, havia um trecho entre parênteses ("pós-fixado com spread, 
   diferente de % do CDI") que foi removido para não entregar a resposta ao modelo.
-  ```
   
+
 - 03/11/2026
-   ```
+
    O campo campos_ausentes é calculado em código, e não pelo modelo, por ser uma
    derivação determinística (diferença entre os campos esperados e os extraídos).
-   Isso evita erros do modelo nessa checagem e reduz tokens de saída.
-   ```
-  
-   ```
-  A escolha pelo modelo Gemini é temporária haja vista que o LLM institucional ainda 
+   Isso evita erros do modelo nessa checagem e reduz tokens de saída.  A escolha pelo modelo Gemini é temporária haja vista que o LLM institucional ainda 
   não tinha sido liberada nesta data.
-  ```
+
+
+- 10/11/2026
+
+  O LLM institucional foi liberado, e o cliente foi migrado do Gemini para o Ollama
+  (`/api/chat`). Com ele, credencial ausente e inválida passaram a ser demonstradas por
+  testes simulados, e foi preciso esperar o servidor subir (1 a 2 minutos).
+
+
+- 26/11/2026
+
+  O Gemini voltou como provedor selecionável (`LLM_PROVEDOR`). A mentora orientou que a
+  demonstração rode na máquina do estudante, e o servidor institucional só é acessível de
+  dentro da plataforma. Com isso, as demonstrações de credencial ausente e inválida voltaram
+  a ser reais.
+
 ## Resultados e limitações
 
 - 04/11/2026
-
-  ```
-  Caso 6, motivo_declarado: "reserva". Isso é a origem do dinheiro, e o prompt diz 
-  que origem pode contar como motivo.
-  ```
   
-  ```
-  Caso 6, taxa_valor. O modelo devolveu "8,67% a.a" e o gabarito tem "8,67% a.a.". 
+  - Caso 6, motivo_declarado: "reserva". Isso é a origem do dinheiro, e o prompt diz 
+  que origem pode contar como motivo.
+  - Caso 6, taxa_valor. O modelo devolveu "8,67% a.a" e o gabarito tem "8,67% a.a.". 
   Isso não é erro do modelo, e sim a necessidade de normalizar o texto na comparação.
-  ```
+  
 
-  - 13/11/2026
+- 13/11/2026
 
-  ```
-  Limitação do certificado HTTPS. O servidor da LLM institucional (ingress do Kubernetes)
+   - Limitação do certificado HTTPS. O servidor da LLM institucional (ingress do Kubernetes)
   ainda não tem certificado válido para o seu endereço. Ele apresenta o certificado de
   reserva do controlador (Kubernetes Ingress Controller Fake Certificate, DNS:ingress.local),
   cujo nome não bate com o host e que pode mudar a cada reinício. Por isso o LLM_CA_BUNDLE
   não resolve o problema.
-  ```
-
-  ```
-  Como contorno temporário, a verificação do certificado foi desativada
+  
+  - Como contorno temporário, a verificação do certificado foi desativada
   (LLM_VERIFICAR_SSL=false), com aviso no log a cada execução. Com isso a conexão deixa de
   ser autenticada e fica sujeita a interceptação, inclusive da chave de API. A correção
   definitiva depende da configuração do certificado na plataforma; depois dela, o
   contorno deve ser removido.
-  ```
-  
+
+  - Execução real na plataforma (Ollama, verificação do certificado desativada).
+  Anotação simples ("Tirei 1500 do CDB de liquidez diaria do Nubank"): o modelo devolveu um
+  resgate correto, com os campos ausentes calculados pelo código.
+
+
+- 26/11/2026
+  - Execução real com o Gemini no código final. Com "ficaram uns 6 mil lá", o modelo
+    classificou como `resgate_parcial` e colocou o saldo em `observacoes`, e não em `valor`.
+    Os quatro cenários de falha (anotação vazia, chave inválida, chave ausente e modelo
+    inexistente) responderam com a mensagem esperada. O gabarito completo não foi executado
+    contra o modelo.
+
 ## Uso de ferramentas de IA
 
-A ideia do projeto, um diário de operações de renda fixa, surgiu em 02/11/2026. Durante o desenvolvimento, usei o Claude (Anthropic) como apoio, nos seguintes pontos:
+Usei o Claude (Anthropic) como apoio durante todo o projeto. A ideia do diário surgiu em
+02/11/2026.
 
-- **Escopo:** orientações para definir e delimitar o projeto.
-- **Código:** esqueleto inicial dos arquivos `config.py`, `llm_client.py` e `cli.py`.
-- **Revisão:** análise do schema de saída e do gabarito.
-- **Git:** orientações sobre o fluxo de versionamento.
+| Tarefa delegada | O que aproveitei | O que corrigi ou decidi eu | Como verifiquei |
+|---|---|---|---|
+| Escopo, schema de saída e gabarito | Delimitação do projeto e revisão do schema | Escolhi o tema, os 10 casos e removi dica do caso 7 | Leitura e testes do gabarito |
+| Esqueleto de `config.py`, `llm_client.py`, `cli.py` | Estrutura inicial | A refatoração para usar mais de um modelo | `pytest`, execuções reais |
+| Migração para o Ollama, espera de prontidão, Dockerfile | Estrutura do cliente e do container | Nome de variável errado que os testes acusaram e bloco de erro duplicado que fazia o laço continuar | Testes simulados, logs reais da plataforma |
+| Diagnóstico do certificado HTTPS | Roteiro de diagnóstico | A hipótese de usar o certificado do servidor como CA não se confirmou (nome `ingress.local`); mantive a verificação ligada por padrão | Fingerprint conferido com `openssl`, logs |
+| Testes e registro de execução | Esqueleto dos testes | Organização em diretórios e decisões sobre os escopos de testes (unidade e integração) | `pytest` (70 testes) |
+| Provedor Gemini selecionável | Estrutura | O modelo mais adequado em Google AI Studio | Testes e rodada real |
+| README, evidências, relatório e roteiro do vídeo | Rascunhos | Editei o roteiro e o li com a minha própria voz | Revisão e conferência com as execuções |
 
-A definição do problema, as decisões de projeto, a escrita do código final, os ajustes e a validação dos resultados foram feitos por mim.
+Defini o problema, o escopo, o gabarito e os critérios; rodei e conferi as execuções reais;
+revisei, testei e ajustei o código e os textos sugeridos.
