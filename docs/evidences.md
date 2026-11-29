@@ -296,3 +296,23 @@ As falhas de comunicação viram exceções próprias (`CredencialInvalida`, `Cr
 - [ ] Nenhuma saída acima contém chave, token ou credencial
 - [ ] `.env` não está versionado (`git ls-files | grep .env` mostra só `.env.example`)
 - [ ] O histórico do Git não contém chaves reais
+
+## 7. Validação em ambiente limpo
+
+| Campo | Valor |
+|---|---|
+| **Data** | 28/11/2026 |
+| **Ambiente** | : Linux Ubuntu 24.04, Python 3.12.3 |
+| **Método** | Clone novo do branch `avancado`, novo `venv`, só o README |
+
+| Passo | Resultado |
+|---|---|
+| Instalação (`pip install -r requirements-dev.txt`) | Successfully instaled|
+| `pytest` | 70 passed in 0.22s |
+| Execução sem chave (`.env.example` copiado) | Erro: Credencial ausente: defina LLM_API_KEY no arquivo .env (veja o .env.example).|
+
+### Problemas encontrados
+
+| O que aconteceu | Correção |
+|---|---|
+| Nenhum problema encontrado"] | - |
