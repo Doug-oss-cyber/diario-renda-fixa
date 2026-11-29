@@ -1,5 +1,8 @@
 # Relatório de execução
 
+**Vídeo** (não listado, com legendas em português; ative em CC): https://www.youtube.com/watch?v=p_xIPmpylTU
+**Transcrição:** [`docs/transcricao_video.md`](docs/transcricao_video.md)
+
 ## Evolução por nível
 
 - **Básico:** CLI em Python que recebe uma anotação livre de renda fixa, chama um LLM
