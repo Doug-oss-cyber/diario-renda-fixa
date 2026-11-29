@@ -10,12 +10,12 @@ Nenhuma saída abaixo contém chave ou credencial.
 |---|---|---|---|
 | 1 | Gemini (`gemini-3.1-flash-lite`), API REST do Google AI Studio | `dafe5cafa4da5ce7d6b6696d463f4403c4d6ffe3` | Usado enquanto o LLM institucional não estava liberado |
 | 2 | Ollama interno (`qwen3.5:9b-q4_K_M`) na plataforma Devel Lab | `a02c47124d1a1cc067765c5af24ab25cdf3dc2d7` | Mudança registrada em 10/11/2026 |
+| 3 | Gemini e Ollama selecionáveis por `LLM_PROVEDOR` | `8792104613c1d3f76d44a7bf75df0e89230adbbe` | Mudança de 26/11/2026: a demonstração roda na máquina do estudante com o Gemini (orientação da mentora); o Ollama continua suportado |
 
-O Ollama interno não exige autenticação. Por isso, a partir da fase 2, credencial
-ausente e credencial inválida são demonstradas por **testes simulados**, como
-previsto no enunciado. As evidências reais desses dois cenários foram feitas na
-fase 1 e continuam válidas para o código daquele commit
-(`git checkout [hash]` as reproduz).
+O Ollama interno não exige autenticação; com ele, credencial ausente e inválida são
+cobertas por testes simulados, como o enunciado prevê. Com o Gemini (fases 1 e 3), esses
+dois cenários foram executados de verdade (seções 1 e 4). A fase 1 pode ser reproduzida
+com `git checkout dafe5cafa4da5ce7d6b6696d463f4403c4d6ffe3`.
 
 ## 1. Fase 1: evidências reais com o Gemini
 
@@ -98,13 +98,16 @@ O que mudou no código:
 | `erros.py` / cliente | 401/403 vira `CredencialInvalida` (com chave) ou `CredencialAusente` (sem chave) |
 | `parser.py` | Remove blocos `<think>...</think>` antes de interpretar |
 | `cli.py` | Entrada também por `DIARIO_ANOTACAO` (o container não tem terminal) |
+| `config.py` / `llm_client.py` | `LLM_PROVEDOR` (gemini ou ollama), `LLM_VERIFICAR_SSL` e `LLM_CA_BUNDLE`; espera de prontidão só no Ollama |
+| `registro.py` / `cli.py` | Registro de execução só com metadados; erro inesperado vira mensagem e código de saída 2 |
 
-Motivo: O LLM institucional foi liberado e a entrega final rodará na plataforma.
+Motivo: O LLM institucional foi liberado. Em 25/11/2026 o projeto passou a aceitar também o Gemini
+`LLM_PROVEDOR`, porque a demonstração deve rodar na máquina do estudante.
 
-## 3. Fase 2: testes simulados (automáticos, sem rede)
+## 3. Fase 2: Testes simulados (automáticos, sem rede)
 
 Comando: `pytest`
-Resultado: `51 passed, 81 subtests passed in 0.17s`
+Resultado: `70 passed in 0.24s`
 
 | Cenário | Tipo | Onde |
 |---|---|---|
@@ -116,27 +119,120 @@ Resultado: `51 passed, 81 subtests passed in 0.17s`
 | LLM ainda iniciando (espera esgotada) | simulado | `tests/unit/test_llm_client.py` |
 | Resposta vazia, cortada ou fora do formato | simulado | `test_llm_client.py`, `test_parser.py` |
 | Chave não aparece nas mensagens de erro | simulado | `test_llm_client` |
+| Registro sem chave, relato nem resposta do modelo | simulado | `tests/unit/test_registro.py` |
+| Erro inesperado sem traceback (código 2) | simulado | `tests/integration/test_cli.py` |
+| Seleção de provedor e cliente Gemini | simulado | `test_config.py`, `test_llm_client.py` |
+| Opções de SSL (`LLM_VERIFICAR_SSL`, `LLM_CA_BUNDLE`) | simulado | `tests/unit/test_config.py` |
 
-## 4. Fase 2: execuções reais na plataforma
+## 4. Fase 3: execução real com o Gemini no código final
 
-- Imagem: `[seunomegmailcom]:latest`, enviada em [ainda por preencher]
-- Variáveis configuradas no dashboard: `LLM_BASE_URL`, `LLM_MODEL`, `DIARIO_ANOTACAO`
-  (sem valores sensíveis)
-- Logs (container iniciado às [ainda por preencher]; a LLM respondeu após [ainda por preencher] s):
-  ```text
-  [PREENCHER: trecho dos Logs]
-  ```
-- Fluxo normal com Ollama: [ainda por preencher: resultado]
-- Observações sobre a qualidade (diferenças em relação ao Gemini): [ainda por preencher]
+| Campo | Valor |
+|---|---|
+| **Data e hora** | 26/11/2026, 20:18 (Brasília) |
+| **Provedor e modelo** | Gemini, `gemini-3.1-flash-lite` |
+| **Commit** |  `8792104613c1d3f76d44a7bf75df0e89230adbbe` |
+| **Observação** | Chave falsa mostrada como `chave-falsa`. Nenhuma saída contém a chave real. |
+
+### 4.1 Fluxo normal (real)
+
+Comando: `python -m diario_rf.cli "Tirei 1500 do CDB de liquidez diária do Nubank, ficaram uns 6 mil lá."`
+
+```text
+2026-11-26 20:18:57,072 INFO execucao_iniciada entrada_caracteres=69
+2026-11-26 20:18:57,073 INFO config_carregada modelo=gemini-3.1-flash-lite
+2026-11-26 20:18:57,073 INFO Enviando solicitação ao modelo gemini-3.1-flash-lite (gemini)
+2026-11-26 20:18:58,783 INFO Resposta recebida
+2026-11-26 20:18:58,784 INFO sucesso operacoes=1 duracao_s=1.7
+```
+```json
+{
+  "operacao_valida": true,
+  "motivo_invalida": null,
+  "operacoes": [
+    {
+      "tipo_operacao": "resgate_parcial",
+      "data_operacao": null,
+      "produto": "CDB",
+      "emissor": "Nubank",
+      "valor": 1500.0,
+      "indexador": null,
+      "taxa_tipo": null,
+      "taxa_valor": null,
+      "data_vencimento": null,
+      "liquidez": "diária",
+      "motivo_declarado": null,
+      "campos_ausentes": [
+        "data_operacao",
+        "indexador",
+        "taxa_tipo",
+        "taxa_valor",
+        "data_vencimento"
+      ],
+      "ambiguidades": []
+    }
+  ],
+  "observacoes": "O autor menciona que ficaram aproximadamente 6 mil reais no investimento após o resgate."
+}
+```
+
+Conferência: `resgate_parcial` (o relato diz que sobrou saldo), produto, emissor e valor corretos,
+o saldo foi para `observacoes` e não para `valor`, e os cinco campos ausentes foram
+calculados pelo código.
+
+### 4.2 Anotação vazia (real)
+
+Comando: `python -m diario_rf.cli ""`
+
+```text
+2026-11-26 20:18:58,921 WARNING erro tipo=EntradaVazia
+Erro: A anotação está vazia. Escreva o relato da operação.
+```
+
+### 4.3 Credencial inválida (real)
+
+Comando: `LLM_API_KEY=chave-falsa python -m diario_rf.cli "oi"`
+
+```text
+2026-11-26 20:18:59,055 INFO execucao_iniciada entrada_caracteres=2
+2026-11-26 20:18:59,056 INFO config_carregada modelo=gemini-3.1-flash-lite
+2026-11-26 20:18:59,056 INFO Enviando solicitação ao modelo gemini-3.1-flash-lite (gemini)
+2026-11-26 20:18:59,439 WARNING erro tipo=CredencialInvalida
+Erro: A API recusou a credencial (chave inválida ou sem permissão). Confira o valor de LLM_API_KEY.
+```
+
+### 4.4 Credencial ausente (real)
+
+Comando: `LLM_API_KEY=" " python -m diario_rf.cli "oi"`
+
+```text
+2026-11-26 20:18:59,577 INFO execucao_iniciada entrada_caracteres=2
+2026-11-26 20:18:59,577 WARNING erro tipo=CredencialAusente
+Erro: Credencial ausente: defina LLM_API_KEY no arquivo .env (veja o .env.example).
+```
+
+### 4.5 Modelo inexistente (real)
+
+Comando: `LLM_MODEL=modelo-inexistente python -m diario_rf.cli "oi"`
+
+```text
+2026-11-26 20:18:59,708 INFO execucao_iniciada entrada_caracteres=2
+2026-11-26 20:18:59,710 INFO config_carregada modelo=modelo-inexistente
+2026-11-26 20:18:59,710 INFO Enviando solicitação ao modelo modelo-inexistente (gemini)
+2026-11-26 20:19:00,156 WARNING erro tipo=ConfiguracaoInvalida
+Erro: Modelo ou endereço não encontrado. Confira LLM_MODEL e LLM_BASE_URL no .env.
+```
+
+Nos logs só há metadados: o relato, a resposta do modelo e a chave não aparecem.
 
 ## 5. Evidências reais com o modelo em produção
 
-### 5.1 LLM não respondendo (real)
+### 5.1 Falha de conexão com a LLM (real)
 
 | Data e hora      | Resposta |
 |------------------|----------|
 | 10/11/2026 16:09 | Erro: A LLM ainda não respondeu. Se o container acabou de iniciar, aguarde 1 a 2 minutos e tente novamente. |
-| 11/11/2026 16:24 | Execução encerrada: FalhaComunicacao (LLM não respondeu — timeout 0 s) |
+| 11/11/2026 16:24 | Execução encerrada: Erro: Não foi possível validar o certificado HTTPS do servidor da LLM. (com espera 0). Causa: certificado autoassinado |
+ | 11/11/2026 16:44 | Erro: CERTIFICATE_VERIFY_FAILED: self-signed certificate |
 
 ### 5.2 Execução bem-sucedida (real)
 
@@ -149,6 +245,7 @@ Resultado: `51 passed, 81 subtests passed in 0.17s`
 | **Tempo da chamada ao modelo** | ~4,5 s (16:14:43 → 16:14:48) |
 | **Resposta** | JSON válido: `operacao_valida: true`; uma operação com `tipo_operacao: "resgate"`, `produto: "CDB"`, `emissor: "Nubank"`, `valor: 1500.0`, `liquidez: "diária"` |
 | **Campos ausentes** | `data_operacao`, `indexador`, `taxa_tipo`, `taxa_valor`, `data_vencimento` (declarados em `campos_ausentes`, sem inventar valores) |
+| **Condição** | `LLM_VERIFICAR_SSL=false` (teste temporário, dados fictícios); imagem construída antes do registro de execução e do provedor Gemini |
 | **Observação** | Todos os campos preenchidos constam no texto original. `ambiguidades` vazio, `observacoes` nulo. |
 
 ### 5.3 Espera de prontidão com o container subindo (real)
@@ -184,9 +281,9 @@ Resultado: `51 passed, 81 subtests passed in 0.17s`
 
 | Item | Descrição |
 |------|-----------|
-| **Cobertura testada** | Só um caso simples: uma operação, frase curta, tudo explícito (5.2) |
+| **Cobertura testada** | Dois casos reais: um simples (Ollama) e um com saldo restante (Gemini, seção 4.1). O gabarito completo não foi executado contra o modelo |
 | **Não testado** | Várias operações no mesmo relato, valores ambíguos (ex.: "uns 2 mil"), anotações que não são operação (`operacao_valida: false`) |
-| **Schema** | `format: "json"` garante JSON sintaticamente válido, não o schema. Ainda não há validação de tipos, enums e chaves obrigatórias após `extrair_registro`. |
+| **Schema** | `format: "json"` garante JSON sintaticamente válido, o `parser.py` valida estrutura, tipos, valores aceitos e formatos de data, mas não o conteúdo. | 
 | **Data da operação** | Quando o relato não traz data, `data_operacao` fica nula. Não há regra para assumir a data do envio. |
 | **Modelo** | Modelo de 9B quantizado (q4): pode errar tipo de campo ou omitir chaves em entradas mais complexas |
 
@@ -194,8 +291,28 @@ Resultado: `51 passed, 81 subtests passed in 0.17s`
 
 As falhas de comunicação viram exceções próprias (`CredencialInvalida`, `CredencialAusente`, `ConfiguracaoInvalida`, `ServicoIndisponivel`, `TempoEsgotado`, `FalhaComunicacao`, `RespostaInvalida`), sem expor a chave nas mensagens. Resposta cortada por limite de tokens (`done_reason == "length"`) vira `RespostaInvalida`.
 
-## 6. Conferência de segredos
+## 7. Conferência de segredos
 
 - [ ] Nenhuma saída acima contém chave, token ou credencial
 - [ ] `.env` não está versionado (`git ls-files | grep .env` mostra só `.env.example`)
 - [ ] O histórico do Git não contém chaves reais
+
+## 7. Validação em ambiente limpo
+
+| Campo | Valor |
+|---|---|
+| **Data** | 28/11/2026 |
+| **Ambiente** | : Linux Ubuntu 24.04, Python 3.12.3 |
+| **Método** | Clone novo do branch `avancado`, novo `venv`, só o README |
+
+| Passo | Resultado |
+|---|---|
+| Instalação (`pip install -r requirements-dev.txt`) | Successfully instaled|
+| `pytest` | 70 passed in 0.22s |
+| Execução sem chave (`.env.example` copiado) | Erro: Credencial ausente: defina LLM_API_KEY no arquivo .env (veja o .env.example).|
+
+### Problemas encontrados
+
+| O que aconteceu | Correção |
+|---|---|
+| Nenhum problema encontrado"] | - |
